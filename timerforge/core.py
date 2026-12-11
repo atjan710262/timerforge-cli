@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import configparser
 import re
+import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_.-]{0,63}$')
 TRUE_WORDS = {'1', 'true', 'yes', 'on'}
 FALSE_WORDS = {'0', 'false', 'no', 'off'}
+MANIFEST_SCHEMA = '''
+CREATE TABLE IF NOT EXISTS renders (
+    unit TEXT PRIMARY KEY,
+    on_calendar TEXT NOT NULL,
+    command TEXT NOT NULL,
+    rendered_at TEXT NOT NULL
+)
+'''
 
 
 class SpecError(ValueError):
@@ -143,3 +153,24 @@ def write_units(spec: JobSpec, out_dir, dry_run: bool = False) -> list[Path]:
         path.write_text(body, encoding='utf-8')
         written.append(path)
     return written
+
+
+def record_manifest(db_path, spec: JobSpec, when=None) -> str:
+    'Upsert one row per rendered unit and return the timestamp used.'
+    stamp = (when or datetime.now(timezone.utc)).replace(microsecond=0).isoformat()
+    path = Path(db_path)
+    if path.parent != Path(''):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        (spec.service_name, spec.on_calendar, spec.command, stamp),
+        (spec.timer_name, spec.on_calendar, spec.command, stamp),
+    ]
+    with sqlite3.connect(path) as conn:
+        conn.execute(MANIFEST_SCHEMA)
+        conn.executemany(
+            'INSERT INTO renders (unit, on_calendar, command, rendered_at) VALUES (?, ?, ?, ?) '
+            'ON CONFLICT(unit) DO UPDATE SET on_calendar = excluded.on_calendar, '
+            'command = excluded.command, rendered_at = excluded.rendered_at',
+            rows,
+        )
+    return stamp

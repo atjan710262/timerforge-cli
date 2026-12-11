@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core import SpecError, parse_spec, write_units
+from .core import SpecError, parse_spec, record_manifest, write_units
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path('units'),
         help='directory that receives the units (default: units)',
     )
+    parser.add_argument('--manifest', type=Path, default=None, help='optional sqlite file recording rendered units')
     parser.add_argument('--dry-run', action='store_true', help='print unit paths without writing files')
     return parser
 
@@ -38,6 +39,8 @@ def main(argv=None) -> int:
 
     for path in write_units(spec, args.out, dry_run=args.dry_run):
         print(path)
+    if args.manifest is not None and not args.dry_run:
+        record_manifest(args.manifest, spec)
     return 0
 
 
